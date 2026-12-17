@@ -2,7 +2,7 @@
   "expo": {
     "name": "IgoStore",
     "slug": "IgoStore",
-    "version": "1.0.5",
+    "version": "1.0.6",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "igostore",
@@ -30,7 +30,7 @@
         "backgroundColor": "#FFC93C"
       },
       "package": "com.odba08.igostore",
-      "versionCode": 9,
+      "versionCode": 10,
       "config": {
         "googleMaps": {
           "apiKey": "AIzaSyByeMkbGjpm9bNaUs-eFoQXUwH2xq2DcyI"

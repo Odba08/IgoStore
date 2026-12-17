@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useThemeStore } from '@/presentation/store/useThemeStore';
+import { useThemeStore, SEASONAL_THEME_LIST } from '@/presentation/store/useThemeStore';
 import { useAuthStore } from '@/presentation/store/useAuthStore';
 
 interface SettingsModalProps {
@@ -27,7 +27,7 @@ export const SettingsModal = ({
   onOpenSupport,
 }: SettingsModalProps) => {
   const router = useRouter();
-  const { isDark, toggleTheme } = useThemeStore();
+  const { isDark, toggleTheme, seasonalTheme, setSeasonalTheme } = useThemeStore();
   const { deleteAccount, isAuthenticated, user } = useAuthStore();
 
   const [pushEnabled, setPushEnabled] = useState(true);
@@ -158,6 +158,73 @@ export const SettingsModal = ({
                   trackColor={{ false: '#CBD5E1', true: '#FFC93C' }}
                   thumbColor={isDark ? '#0F0330' : '#FFF'}
                 />
+              </View>
+
+              {/* Selector de Temática por Temporada */}
+              <View
+                style={{
+                  paddingHorizontal: 16,
+                  paddingVertical: 12,
+                  borderTopWidth: 1,
+                  borderTopColor: isDark ? '#2C1B58' : '#F1F5F9',
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 13,
+                    fontWeight: '700',
+                    color: isDark ? '#FFF' : '#1E293B',
+                    marginBottom: 4,
+                  }}
+                >
+                  🎉 Temática de Temporada
+                </Text>
+                <Text
+                  style={{
+                    fontSize: 11,
+                    color: isDark ? '#94A3B8' : '#64748B',
+                    marginBottom: 10,
+                  }}
+                >
+                  Personaliza la ambientación visual (Navidad, Halloween, Carnaval, etc.)
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {SEASONAL_THEME_LIST.map((themeItem) => {
+                    const active = seasonalTheme === themeItem.id;
+                    return (
+                      <TouchableOpacity
+                        key={themeItem.id}
+                        style={{
+                          paddingHorizontal: 11,
+                          paddingVertical: 7,
+                          borderRadius: 14,
+                          borderWidth: 1.2,
+                          borderColor: active
+                            ? '#FFC93C'
+                            : isDark
+                            ? '#342662'
+                            : '#E2E8F0',
+                          backgroundColor: active
+                            ? '#FFC93C'
+                            : isDark
+                            ? '#26174F'
+                            : '#F8FAFC',
+                        }}
+                        onPress={() => setSeasonalTheme(themeItem.id)}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: active ? '800' : '600',
+                            color: active ? '#0F0330' : isDark ? '#E2E8F0' : '#334155',
+                          }}
+                        >
+                          {themeItem.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
               </View>
 
               <View style={[styles.divider, { backgroundColor: isDark ? '#2C1B58' : '#F1F5F9' }]} />

@@ -28,14 +28,16 @@ import { uploadImage } from "@/infrastructure/services/imageUpload.service";
 import { BusinessDashboard } from "@/presentation/components/business/BusinessDashboard";
 import { AdminDashboard } from "@/presentation/components/admin/AdminDashboard";
 import { OrderVerificationModal } from "@/presentation/components/driver/OrderVerificationModal";
-import { useThemeStore } from "@/presentation/store/useThemeStore";
+import { useThemeStore, SEASONAL_THEMES } from "@/presentation/store/useThemeStore";
+import { isBusinessOpenNow } from "@/presentation/utils/businessSchedule";
 import SoundService from "@/infrastructure/services/sound.service";
 import { useNotificationAlertStore } from "@/presentation/store/useNotificationAlertStore";
 
 export default function Index() {
   const router = useRouter();
   const { user, isAuthenticated, isGuestMode, isLoading: isAuthLoading, logout } = useAuthStore();
-  const { colors, isDark } = useThemeStore();
+  const { colors, isDark, seasonalTheme, seasonalCustomText } = useThemeStore();
+  const activeSeason = SEASONAL_THEMES[seasonalTheme] || SEASONAL_THEMES.NONE;
 
   // 1. CARGA DE DATOS CLIENTE
   const { data: businesses, isLoading: loadingBusiness, error, refetch: refetchBusinesses } = useBusinesses();
@@ -43,11 +45,16 @@ export default function Index() {
 
   const sortedBusinesses = useMemo(() => {
     if (!businesses) return [];
-    return [...businesses].sort((a, b) => {
-      if (a.isOfficialStore && !b.isOfficialStore) return -1;
-      if (!a.isOfficialStore && b.isOfficialStore) return 1;
-      return 0;
-    });
+    return [...businesses]
+      .filter((b) => b.isActive !== false)
+      .sort((a, b) => {
+        const aOpen = isBusinessOpenNow(a) ? 1 : 0;
+        const bOpen = isBusinessOpenNow(b) ? 1 : 0;
+        if (aOpen !== bOpen) return bOpen - aOpen;
+        if (a.isOfficialStore && !b.isOfficialStore) return -1;
+        if (!a.isOfficialStore && b.isOfficialStore) return 1;
+        return 0;
+      });
   }, [businesses]);
 
   const [searchText, setSearchText] = useState('');
@@ -276,7 +283,10 @@ export default function Index() {
   };
 
   useEffect(() => {
-    initStore();
+    initStore().finally(() => {
+      // Obtener ubicación real del usuario en Ciudad Ojeda desde el arranque
+      getLocation().catch(() => {});
+    });
   }, []);
 
   useEffect(() => {
@@ -1115,6 +1125,50 @@ export default function Index() {
         ) : (
            // HOME NORMAL CLIENTE
            <>
+             {/* BANNER DE TEMÁTICA POR TEMPORADA (NAVIDAD, HALLOWEEN, CARNAVAL, ETC.) */}
+             {seasonalTheme !== 'NONE' && (
+               <View
+                 style={{
+                   marginHorizontal: 20,
+                   marginTop: 4,
+                   marginBottom: 14,
+                   paddingHorizontal: 16,
+                   paddingVertical: 14,
+                   borderRadius: 18,
+                   backgroundColor: activeSeason.bannerBg,
+                   borderWidth: 1.5,
+                   borderColor: activeSeason.bannerBorder,
+                   shadowColor: '#000',
+                   shadowOpacity: 0.14,
+                   shadowRadius: 8,
+                   shadowOffset: { width: 0, height: 3 },
+                   elevation: 4,
+                 }}
+               >
+                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                   <View
+                     style={{
+                       backgroundColor: activeSeason.pillBg,
+                       paddingHorizontal: 9,
+                       paddingVertical: 3,
+                       borderRadius: 10,
+                     }}
+                   >
+                     <Text style={{ fontSize: 10, fontWeight: '900', color: activeSeason.pillTextColor, letterSpacing: 0.6 }}>
+                       {activeSeason.shortTag}
+                     </Text>
+                   </View>
+                   <Text style={{ fontSize: 16 }}>{activeSeason.decorations}</Text>
+                 </View>
+                 <Text style={{ fontSize: 16, fontWeight: '900', color: activeSeason.bannerTitleColor, marginTop: 2 }}>
+                   {activeSeason.defaultTitle}
+                 </Text>
+                 <Text style={{ fontSize: 12, fontWeight: '500', color: activeSeason.bannerSubColor, marginTop: 3, lineHeight: 17 }}>
+                   {seasonalCustomText || activeSeason.defaultSubtitle}
+                 </Text>
+               </View>
+             )}
+
              {/* ACCESOS RÁPIDOS A SERVICIOS IGO */}
              <View style={styles.servicesContainer}>
                <TouchableOpacity 
@@ -1198,6 +1252,29 @@ export default function Index() {
                        <Text style={{ color: '#EDB422', fontWeight: 'bold' }}>Ver más</Text>
                     </TouchableOpacity>
                 </View>
+
+                {!loadingBusiness && sortedBusinesses.length > 0 && sortedBusinesses.every((b) => !isBusinessOpenNow(b)) && (
+                  <View
+                    style={{
+                      marginHorizontal: 20,
+                      marginBottom: 12,
+                      paddingHorizontal: 12,
+                      paddingVertical: 9,
+                      borderRadius: 12,
+                      backgroundColor: isDark ? 'rgba(245, 158, 11, 0.16)' : '#FFFBEB',
+                      borderWidth: 1,
+                      borderColor: '#F59E0B',
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <Ionicons name="lock-closed" size={16} color="#D97706" />
+                    <Text style={{ flex: 1, fontSize: 12, fontWeight: '700', color: isDark ? '#FDE68A' : '#92400E' }}>
+                      Locales fuera de horario en este momento • Puedes explorar sus menús
+                    </Text>
+                  </View>
+                )}
 
                 {loadingBusiness ? (
                   <View style={{ flexDirection: 'row', paddingHorizontal: 15, gap: 12 }}>

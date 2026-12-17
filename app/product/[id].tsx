@@ -9,6 +9,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useCartStore } from '@/presentation/store/useCartStore';
 import { useThemeStore } from '@/presentation/store/useThemeStore';
+import {
+  isBusinessOpenNow,
+  getBusinessScheduleLabel,
+} from '@/presentation/utils/businessSchedule';
 
 export default function ProductDetailScreen() {
   const { id } = useLocalSearchParams(); 
@@ -16,6 +20,7 @@ export default function ProductDetailScreen() {
   const { colors, isDark } = useThemeStore();
   
   const addItem = useCartStore((state) => state.addItem);
+  const clearCart = useCartStore((state) => state.clearCart);
   
   const [quantity, setQuantity] = useState(1);
   const [selectedOptions, setSelectedOptions] = useState<Record<string, Record<string, number>>>({});
@@ -102,6 +107,7 @@ export default function ProductDetailScreen() {
   const basePrice = (product?.isPromo ? product?.discountPrice : product?.price) || 0;
   const finalUnitTestPrice = basePrice + extrasTotal;
   const totalPrice = finalUnitTestPrice * quantity;
+  const isProductStoreOpen = product.business ? isBusinessOpenNow(product.business) : true;
 
   return (
    <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -182,26 +188,44 @@ export default function ProductDetailScreen() {
                      const isCollapsed = collapsedGroups[optionGroup.title] || false;
                      const isSingle = optionGroup.maxAllowed === 1;
                      const totalSelected = Object.values(groupSelections).reduce((a: number, b: number) => a + b, 0);
-                     const isCompleted = totalSelected === optionGroup.maxAllowed;
+                     const isSatisfied = optionGroup.isRequired ? totalSelected >= 1 : totalSelected > 0;
+                     const needsSelection = optionGroup.isRequired && totalSelected === 0;
                      
                      return (
-                        <View key={gIdx} style={[styles.groupContainer, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+                        <View
+                          key={gIdx}
+                          style={[
+                            styles.groupContainer,
+                            {
+                              backgroundColor: colors.card,
+                              borderColor: needsSelection ? '#F59E0B' : colors.cardBorder,
+                            },
+                          ]}
+                        >
                             <TouchableOpacity style={[styles.groupHeader, { backgroundColor: isDark ? '#1F1245' : '#F9FAFB' }]} onPress={() => toggleGroup(optionGroup.title)}>
-                                <View style={{ flex: 1 }}>
+                                <View style={{ flex: 1, paddingRight: 8 }}>
                                   <Text style={[styles.sectionTitle, { color: colors.text }]}>{optionGroup.title}</Text>
                                   <Text style={[styles.sectionSubtitle, { color: colors.textMuted }]}>
                                     {isSingle ? 'Selecciona 1 opción' : `Selecciona hasta ${optionGroup.maxAllowed} opciones`}
-                                    {optionGroup.isRequired ? ' • Obligatorio' : ' • Opcional'}
                                   </Text>
                                 </View>
-                                {isCompleted ? (
-                                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                                    <Ionicons name="checkmark-circle" size={18} color="#00A86B" />
-                                    <Ionicons name={isCollapsed ? "chevron-down" : "chevron-up"} size={20} color="#00A86B" />
-                                  </View>
-                                ) : (
-                                  <Ionicons name={isCollapsed ? "chevron-down" : "chevron-up"} size={20} color={colors.textMuted} />
-                                )}
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                  {isSatisfied ? (
+                                    <View style={{ backgroundColor: '#DCFCE7', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                                      <Ionicons name="checkmark-circle" size={14} color="#15803D" />
+                                      <Text style={{ fontSize: 11, fontWeight: '800', color: '#15803D' }}>Listo</Text>
+                                    </View>
+                                  ) : optionGroup.isRequired ? (
+                                    <View style={{ backgroundColor: '#FEF3C7', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 }}>
+                                      <Text style={{ fontSize: 11, fontWeight: '800', color: '#B45309' }}>Obligatorio</Text>
+                                    </View>
+                                  ) : (
+                                    <View style={{ backgroundColor: isDark ? '#231254' : '#F1F5F9', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 }}>
+                                      <Text style={{ fontSize: 11, fontWeight: '700', color: colors.textMuted }}>Opcional</Text>
+                                    </View>
+                                  )}
+                                  <Ionicons name={isCollapsed ? "chevron-down" : "chevron-up"} size={20} color={isSatisfied ? "#00A86B" : colors.textMuted} />
+                                </View>
                             </TouchableOpacity>
                             
                             {!isCollapsed && (
@@ -301,35 +325,83 @@ export default function ProductDetailScreen() {
           <TouchableOpacity
             style={[
               styles.addToCartButton,
-              product.business && product.business.isOpen !== true && { backgroundColor: '#CBD5E1' },
+              !isProductStoreOpen && { backgroundColor: '#CBD5E1' },
             ]}
             onPress={() => {
-              if (product.business && product.business.isOpen !== true) {
-                const sched =
-                  product.business.openTime && product.business.closeTime
-                    ? `${product.business.openTime} - ${product.business.closeTime}`
-                    : '08:00 AM - 10:00 PM';
+              if (!isProductStoreOpen) {
+                const sched = getBusinessScheduleLabel(product.business);
                 Alert.alert(
                   'Tienda Cerrada 🔒',
                   `Esta tienda se encuentra cerrada en este momento (Horario: ${sched}).`
                 );
                 return;
               }
-              const optionText = getSelectedOptionsText();
-              addItem({ 
-                id: `${product.id}-${optionText}`, 
-                productId: product.id,
-                title: product.title, 
-                price: finalUnitTestPrice, 
-                quantity: quantity, 
-                businessId: product.business?.id || '',
-                image: product.images?.[0]?.url || '',
-                selectedOptionsText: optionText
+
+              // Validar que todas las opciones obligatorias (ej. sabor o contenido) estén seleccionadas
+              const missingRequiredGroup = (product.options || []).find((group: any) => {
+                if (!group?.isRequired || !Array.isArray(group?.choices) || group.choices.length === 0) {
+                  return false;
+                }
+                const groupSelections = selectedOptions[group.title] || {};
+                const totalInGroup = Object.values(groupSelections).reduce(
+                  (a: number, b: number) => a + b,
+                  0
+                );
+                return totalInGroup < 1;
               });
-              router.back(); 
-          }}>
+
+              if (missingRequiredGroup) {
+                setCollapsedGroups((prev) => ({
+                  ...prev,
+                  [missingRequiredGroup.title]: false,
+                }));
+                Alert.alert(
+                  'Selecciona tu opción',
+                  `Por favor elige al menos una opción en "${missingRequiredGroup.title}" antes de agregar al carrito.`
+                );
+                return;
+              }
+
+              const targetBusinessId = product.business?.id || '';
+              const optionText = getSelectedOptionsText();
+              const newItemPayload = {
+                id: `${product.id}-${optionText}`,
+                productId: product.id,
+                title: product.title,
+                price: finalUnitTestPrice,
+                quantity: quantity,
+                businessId: targetBusinessId,
+                image: product.images?.[0]?.url || '',
+                selectedOptionsText: optionText,
+              };
+
+              const currentItems = useCartStore.getState().items;
+              const existingBizId = currentItems.length > 0 ? currentItems[0].businessId : null;
+              if (existingBizId && targetBusinessId && existingBizId !== targetBusinessId) {
+                Alert.alert(
+                  'Carrito de otra tienda',
+                  'Solo puedes pedir de una tienda a la vez. ¿Deseas vaciar tu carrito actual y agregar este producto?',
+                  [
+                    { text: 'Cancelar', style: 'cancel' },
+                    {
+                      text: 'Vaciar y Agregar',
+                      style: 'destructive',
+                      onPress: () => {
+                        clearCart();
+                        addItem(newItemPayload);
+                        router.back();
+                      },
+                    },
+                  ]
+                );
+                return;
+              }
+
+              addItem(newItemPayload);
+              router.back();
+            }}>
               <Text style={styles.addToCartText}>
-                {product.business && product.business.isOpen !== true
+                {!isProductStoreOpen
                   ? 'Tienda Cerrada 🔒'
                   : `Agregar • $${totalPrice.toFixed(2)}`}
               </Text>

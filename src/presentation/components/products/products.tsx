@@ -15,6 +15,10 @@ import { useCartStore } from '@/presentation/store/useCartStore';
 import { Business } from '@/core/entities/bussines.entity';
 import { BusinessCardSkeleton } from '@/presentation/components/shared/Skeleton';
 import { useThemeStore } from '@/presentation/store/useThemeStore';
+import {
+  isBusinessOpenNow,
+  getBusinessStatusText,
+} from '@/presentation/utils/businessSchedule';
 
 export default function Productos() {
   const router = useRouter();
@@ -30,21 +34,30 @@ export default function Productos() {
   // 3. ESTADO LOCAL (Buscador)
   const [searchText, setSearchText] = useState('');
 
-  // 4. FILTRADO (Buscador y Tienda Oficial al principio)
+  // 4. FILTRADO (Buscador, Abiertas primero y Tienda Oficial al principio)
   const filteredBusinesses = useMemo(() => {
     if (!businesses) return [];
-    let list = [...businesses];
+    let list = businesses.filter(b => b.isActive !== false);
     if (searchText) {
       list = list.filter(b => 
         b.name.toLowerCase().includes(searchText.toLowerCase())
       );
     }
     return list.sort((a, b) => {
+      const aOpen = isBusinessOpenNow(a) ? 1 : 0;
+      const bOpen = isBusinessOpenNow(b) ? 1 : 0;
+      if (aOpen !== bOpen) return bOpen - aOpen;
       if (a.isOfficialStore && !b.isOfficialStore) return -1;
       if (!a.isOfficialStore && b.isOfficialStore) return 1;
       return 0;
     });
   }, [businesses, searchText]);
+
+  const openStoresCount = useMemo(
+    () => filteredBusinesses.filter((b) => isBusinessOpenNow(b)).length,
+    [filteredBusinesses]
+  );
+  const closedStoresCount = filteredBusinesses.length - openStoresCount;
 
   // 5. FILTRADO (Favoritos)
   const favoriteBusinesses = useMemo(() => {
@@ -59,15 +72,35 @@ export default function Productos() {
     // Aseguramos que haya imagen, sino ponemos placeholder
     const imageSource = item.images.length > 0 
       ? { uri: item.images[0].url } 
-      : require('../../../../assets/images/adaptive-icon.png'); // Si tienes alias @assets configuralo, sino dejalo así
+      : require('../../../../assets/images/adaptive-icon.png');
+    const isStoreOpen = isBusinessOpenNow(item);
+    const statusLabel = getBusinessStatusText(item);
 
     return (
       <TouchableOpacity 
-        style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder, borderWidth: isDark ? 1 : 0 }]} 
+        style={[
+          styles.card,
+          {
+            backgroundColor: colors.card,
+            borderColor: isStoreOpen ? colors.cardBorder : '#F59E0B',
+            borderWidth: !isStoreOpen || isDark ? 1 : 0,
+            opacity: isStoreOpen ? 1 : 0.9,
+          },
+        ]} 
         activeOpacity={0.9}
         onPress={() => router.push({ pathname: "/business/[id]", params: { id: item.id }})}
       >
-        <Image source={imageSource} style={[styles.cardImage, { backgroundColor: isDark ? '#231254' : '#eee' }]} resizeMode="cover" />
+        <View style={{ width: 80, height: 80, borderRadius: 12, overflow: 'hidden', position: 'relative' }}>
+          <Image source={imageSource} style={[styles.cardImage, { backgroundColor: isDark ? '#231254' : '#eee' }]} resizeMode="cover" />
+          {!isStoreOpen && (
+            <View style={{ ...StyleSheet.absoluteFill, backgroundColor: 'rgba(15, 3, 48, 0.56)', justifyContent: 'center', alignItems: 'center' }}>
+              <View style={{ backgroundColor: '#0F0330', borderWidth: 1, borderColor: '#FFDB58', borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2, flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                <Ionicons name="lock-closed" size={10} color="#FFDB58" />
+                <Text style={{ color: '#FFDB58', fontSize: 8, fontWeight: '800' }}>CERRADO</Text>
+              </View>
+            </View>
+          )}
+        </View>
         
         <TouchableOpacity 
           style={styles.favButton} 
@@ -78,19 +111,32 @@ export default function Productos() {
         >
           <Ionicons 
             name={isFav ? "star" : "star-outline"} 
-            size={24} 
+            size={22} 
             color={isFav ? "#EDB422" : (isDark ? "#FFF" : "black")} 
           />
         </TouchableOpacity>
 
         <View style={styles.cardInfo}>
-           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-             <Text style={[styles.cardTitle, { color: colors.text }]}>{item.name}</Text>
+           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', paddingRight: 24 }}>
+             <Text style={[styles.cardTitle, { color: colors.text, marginBottom: 0 }]} numberOfLines={1}>{item.name}</Text>
              {item.isOfficialStore && (
                <View style={{ backgroundColor: '#FFF8E1', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, borderWidth: 1, borderColor: '#EDB422' }}>
                  <Text style={{ fontSize: 10, fontWeight: '800', color: '#B45309' }}>OFICIAL IGO</Text>
                </View>
              )}
+           </View>
+           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginVertical: 3 }}>
+             <Ionicons
+               name={isStoreOpen ? 'checkmark-circle' : 'lock-closed'}
+               size={12}
+               color={isStoreOpen ? '#10B981' : '#D97706'}
+             />
+             <Text
+               style={{ fontSize: 11, fontWeight: '700', color: isStoreOpen ? '#10B981' : '#D97706', flex: 1 }}
+               numberOfLines={1}
+             >
+               {statusLabel}
+             </Text>
            </View>
            <View style={styles.cardMeta}>
               <Ionicons name="star" size={14} color="#FFD700" />
@@ -186,6 +232,42 @@ export default function Productos() {
                 </TouchableOpacity>
             )}
         </View>
+
+        {/* AVISO GENERAL DE TIENDAS CERRADAS */}
+        {filteredBusinesses.length > 0 && closedStoresCount > 0 && (
+          <View
+            style={{
+              marginHorizontal: 20,
+              marginBottom: 16,
+              padding: 12,
+              borderRadius: 14,
+              backgroundColor: openStoresCount === 0 ? (isDark ? 'rgba(245, 158, 11, 0.18)' : '#FFFBEB') : (isDark ? 'rgba(16, 185, 129, 0.12)' : '#F8FAFC'),
+              borderWidth: 1,
+              borderColor: openStoresCount === 0 ? '#F59E0B' : colors.cardBorder,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+            }}
+          >
+            <Ionicons
+              name={openStoresCount === 0 ? 'lock-closed' : 'time'}
+              size={20}
+              color={openStoresCount === 0 ? '#D97706' : '#10B981'}
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 13, fontWeight: '800', color: openStoresCount === 0 ? (isDark ? '#FCD34D' : '#92400E') : colors.text }}>
+                {openStoresCount === 0
+                  ? 'Tiendas cerradas en este momento'
+                  : `${openStoresCount} ${openStoresCount === 1 ? 'tienda abierta' : 'tiendas abiertas'} • ${closedStoresCount} ${closedStoresCount === 1 ? 'cerrada' : 'cerradas'}`}
+              </Text>
+              <Text style={{ fontSize: 12, color: openStoresCount === 0 ? (isDark ? '#FDE68A' : '#B45309') : colors.textMuted, marginTop: 2 }}>
+                {openStoresCount === 0
+                  ? 'Los comercios se encuentran fuera de horario de atención. Puedes explorar sus catálogos.'
+                  : 'Las tiendas abiertas aparecen primero en la lista.'}
+              </Text>
+            </View>
+          </View>
+        )}
 
         {/* SECCIÓN FAVORITOS (Horizontal) */}
         {favoriteBusinesses.length > 0 && (

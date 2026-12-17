@@ -11,6 +11,10 @@ import {
   formatDistance,
   estimateDeliveryTime,
 } from '@/presentation/utils/distanceCalculator';
+import {
+  isBusinessOpenNow,
+  getBusinessStatusText,
+} from '@/presentation/utils/businessSchedule';
 
 interface Props {
   business: Business;
@@ -49,11 +53,8 @@ export const BusinessCard = ({ business }: Props) => {
     });
   };
 
-  const isStoreOpen = business.isOpen === true;
-  const scheduleLabel =
-    business.openTime && business.closeTime
-      ? `${business.openTime} - ${business.closeTime}`
-      : '08:00 AM - 10:00 PM';
+  const isStoreOpen = isBusinessOpenNow(business);
+  const statusLabel = getBusinessStatusText(business);
 
   return (
     <TouchableOpacity
@@ -187,7 +188,7 @@ export const BusinessCard = ({ business }: Props) => {
             }}
             numberOfLines={1}
           >
-            {isStoreOpen ? `Abierto • ${scheduleLabel}` : `Cerrado • Horario: ${scheduleLabel}`}
+            {statusLabel}
           </Text>
         </View>
 

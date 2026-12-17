@@ -39,17 +39,24 @@ export const validateRealEmail = (rawEmail: string): { valid: boolean; error?: s
     return { valid: false, error: `La extensión de dominio ".${tld}" no es válida.` };
   }
 
-  // 4. Bloqueo de palabras no permitidas, dominios inventados o temporales
-  const blacklistedWords = [
-    'puto', 'puta', 'mierda', 'fake', 'falso', 'test', 'tempmail', 
-    '10minutemail', 'mailinator', 'guerrillamail', 'asdf', 'prueba'
+  // 4. Bloqueo de dominios temporales desechables y palabras ofensivas
+  const disposableDomains = [
+    'tempmail', '10minutemail', 'mailinator', 'guerrillamail', 'yopmail', 'trashmail', 'fake', 'falso'
   ];
+  const offensiveWords = ['puto', 'puta', 'mierda'];
 
-  for (const word of blacklistedWords) {
+  if (disposableDomains.includes(domainParts[0])) {
+    return {
+      valid: false,
+      error: 'No se permiten correos temporales o desechables. Usa tu correo personal o laboral.',
+    };
+  }
+
+  for (const word of offensiveWords) {
     if (domainParts[0] === word || localPart === word) {
-      return { 
-        valid: false, 
-        error: 'El correo ingresado no parece ser un correo real. Usa tu correo personal o laboral.' 
+      return {
+        valid: false,
+        error: 'Por favor ingresa una dirección de correo válida.',
       };
     }
   }

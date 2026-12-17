@@ -177,8 +177,9 @@ export default function StorePaymentModal({
   };
 
   const openWhatsAppSupport = (orderId: string) => {
+    const rawPhone = String(igoSettings?.IGO_WHATSAPP_PHONE || '584127687819').replace(/[^0-9]/g, '') || '584127687819';
     const text = `Hola equipo IGO, tengo una consulta sobre el pago de mi pedido #${String(orderId).padStart(4, '0')}.`;
-    Linking.openURL(`https://wa.me/573014215155?text=${encodeURIComponent(text)}`);
+    Linking.openURL(`https://wa.me/${rawPhone}?text=${encodeURIComponent(text)}`);
   };
 
   if (!visible) return null;

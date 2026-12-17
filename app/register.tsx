@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -18,13 +18,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import LottieView from 'lottie-react-native';
 import { useAuthStore } from '@/presentation/store/useAuthStore';
 import { validateRealEmail } from '@/presentation/utils/emailValidator';
-import { wakeUpBackend } from '@/infrastructure/api/igo.api';
+import { wakeUpBackend, subscribeServerStatus } from '@/infrastructure/api/igo.api';
 
 export default function RegisterScreen() {
   const router = useRouter();
   const { redirect, authDepth } = useLocalSearchParams<{ redirect?: string; authDepth?: string }>();
   const insets = useSafeAreaInsets();
-  const { register } = useAuthStore();
+  const { registerDetailed } = useAuthStore();
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -35,21 +35,64 @@ export default function RegisterScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [serverStatus, setServerStatus] = useState<'unknown' | 'waking' | 'ready'>('unknown');
+
+  useEffect(() => {
+    wakeUpBackend();
+    const unsub = subscribeServerStatus(setServerStatus);
+    return () => unsub();
+  }, []);
+
+  const goToLoginScreen = () => {
+    if (authDepth === '2' && router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace({
+        pathname: '/login',
+        params: { skipSplash: '1', redirect: redirect || '' },
+      } as any);
+    }
+  };
 
   const handleRegister = async () => {
-    if (!fullName.trim() || !email.trim() || !password || !confirmPassword) {
-      Alert.alert('Campos Incompletos', 'Por favor llena todos los campos obligatorios.');
+    const cleanName = fullName.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPhone = phone.trim();
+
+    if (!cleanName || !cleanEmail || !password || !confirmPassword) {
+      Alert.alert('Campos Incompletos', 'Por favor llena tu nombre, correo y contraseña.');
       return;
     }
 
-    const emailValidation = validateRealEmail(email);
+    if (cleanName.length < 2) {
+      Alert.alert('Nombre Inválido', 'Por favor ingresa tu nombre y apellido (mínimo 2 caracteres).');
+      return;
+    }
+
+    const emailValidation = validateRealEmail(cleanEmail);
     if (!emailValidation.valid) {
       Alert.alert('Correo Inválido', emailValidation.error || 'Por favor ingresa un correo real.');
       return;
     }
 
+    if (cleanPhone) {
+      const digitsOnly = cleanPhone.replace(/[^0-9]/g, '');
+      if (digitsOnly.length < 7 || digitsOnly.length > 15) {
+        Alert.alert(
+          'Teléfono Inválido',
+          'Por favor ingresa un número de teléfono o WhatsApp válido (ej: 04121234567) o déjalo vacío.'
+        );
+        return;
+      }
+    }
+
     if (password.length < 6) {
       Alert.alert('Contraseña Corta', 'La contraseña debe tener al menos 6 caracteres.');
+      return;
+    }
+
+    if (password.length > 50) {
+      Alert.alert('Contraseña Muy Larga', 'La contraseña no debe superar los 50 caracteres.');
       return;
     }
 
@@ -60,15 +103,19 @@ export default function RegisterScreen() {
 
     try {
       setIsSubmitting(true);
-      wakeUpBackend();
-      const success = await register(
-        email.trim().toLowerCase(),
+      await Promise.race([
+        wakeUpBackend(),
+        new Promise((resolve) => setTimeout(resolve, 6000)),
+      ]);
+
+      const result = await registerDetailed(
+        cleanEmail,
         password,
-        fullName.trim(),
-        phone.trim() || undefined
+        cleanName,
+        cleanPhone || undefined
       );
 
-      if (success) {
+      if (result.ok) {
         Alert.alert('¡Bienvenido a IGO!', 'Tu cuenta ha sido creada exitosamente.', [
           {
             text: 'Comenzar',
@@ -87,10 +134,23 @@ export default function RegisterScreen() {
             },
           },
         ]);
+      } else if (result.accountCreatedNeedsLogin) {
+        Alert.alert('¡Cuenta Creada!', result.errorMessage || 'Ahora inicia sesión.', [
+          { text: 'Ir a Iniciar Sesión', onPress: goToLoginScreen },
+        ]);
+      } else if (result.emailAlreadyExists) {
+        Alert.alert(
+          'Correo ya registrado',
+          result.errorMessage || 'Este correo ya tiene una cuenta en IGO.',
+          [
+            { text: 'Usar otro correo', style: 'cancel' },
+            { text: 'Iniciar Sesión', onPress: goToLoginScreen },
+          ]
+        );
       } else {
         Alert.alert(
-          'Error al registrarse',
-          'No se pudo completar el registro. Verifica si este correo ya se encuentra registrado.'
+          'No se pudo registrar',
+          result.errorMessage || 'Verifica tu conexión e intenta nuevamente.'
         );
       }
     } catch (err: any) {
@@ -117,7 +177,7 @@ export default function RegisterScreen() {
 
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView
           contentContainerStyle={[
@@ -156,6 +216,14 @@ export default function RegisterScreen() {
           <View style={styles.headerTextContainer}>
             <Text style={styles.tagline}>CREA TU CUENTA</Text>
             <Text style={styles.headline}>Únete a IGO,{"\n"}comienza hoy.</Text>
+            {serverStatus === 'waking' && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8, gap: 6 }}>
+                <ActivityIndicator size="small" color="#FFC93C" />
+                <Text style={{ color: '#FFC93C', fontSize: 12, fontWeight: '600' }}>
+                  Conectando con servidor IGO...
+                </Text>
+              </View>
+            )}
           </View>
 
           {/* Formulario */}
@@ -183,7 +251,9 @@ export default function RegisterScreen() {
                 value={email}
                 onChangeText={setEmail}
                 autoCapitalize="none"
+                autoCorrect={false}
                 keyboardType="email-address"
+                textContentType="emailAddress"
               />
             </View>
 
@@ -210,6 +280,9 @@ export default function RegisterScreen() {
                 value={password}
                 onChangeText={setPassword}
                 secureTextEntry={!showPassword}
+                autoCapitalize="none"
+                autoCorrect={false}
+                textContentType="newPassword"
               />
               <TouchableOpacity
                 onPress={() => setShowPassword(!showPassword)}
@@ -233,6 +306,9 @@ export default function RegisterScreen() {
                 value={confirmPassword}
                 onChangeText={setConfirmPassword}
                 secureTextEntry={!showConfirmPassword}
+                autoCapitalize="none"
+                autoCorrect={false}
+                textContentType="newPassword"
               />
               <TouchableOpacity
                 onPress={() => setShowConfirmPassword(!showConfirmPassword)}
@@ -266,16 +342,7 @@ export default function RegisterScreen() {
             {/* Footer: Ya tengo cuenta */}
             <TouchableOpacity
               style={styles.loginContainer}
-              onPress={() => {
-                if (authDepth === '2' && router.canGoBack()) {
-                  router.back();
-                } else {
-                  router.replace({
-                    pathname: '/login',
-                    params: { skipSplash: '1', redirect: redirect || '' },
-                  } as any);
-                }
-              }}
+              onPress={goToLoginScreen}
               activeOpacity={0.7}
             >
               <Text style={styles.loginText}>

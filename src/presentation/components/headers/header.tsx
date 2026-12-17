@@ -7,14 +7,16 @@ import { usePermissionsStore } from "@/presentation/store/usePermissions";
 import { useAuthStore } from "@/presentation/store/useAuthStore";
 import { useCartStore } from "@/presentation/store/useCartStore";
 import { useLocationStore } from "@/presentation/store/useLocationStore";
-import { useThemeStore } from "@/presentation/store/useThemeStore";
+import { useThemeStore, SEASONAL_THEMES } from "@/presentation/store/useThemeStore";
 
 const PrincipalHeader = () => {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { locationStatus } = usePermissionsStore();
   const { user } = useAuthStore();
-  const { colors, isDark } = useThemeStore();
+  const { colors, isDark, seasonalTheme } = useThemeStore();
+  const seasonConfig = SEASONAL_THEMES[seasonalTheme] || SEASONAL_THEMES.NONE;
+  const hasSeason = seasonalTheme !== 'NONE';
   const isEmployee = user?.roles?.includes('empleado') || user?.roles?.includes('worker');
 
   const totalItems = useCartStore(state => state.items.reduce((total, item) => total + item.quantity, 0));
@@ -58,18 +60,42 @@ const PrincipalHeader = () => {
           styles.locationPill,
           {
             backgroundColor: colors.card,
-            borderColor: colors.cardBorder,
+            borderColor: hasSeason ? seasonConfig.accentColor : colors.cardBorder,
           },
         ]}
       >
-        <View style={[styles.locationIconBox, { backgroundColor: isDark ? '#2D1D58' : '#FFFBEA' }]}>
-          <Ionicons name="location" size={16} color={isDark ? '#FFC93C' : '#0F0330'} />
+        <View
+          style={[
+            styles.locationIconBox,
+            {
+              backgroundColor: hasSeason
+                ? seasonConfig.pillBg
+                : isDark
+                ? '#2D1D58'
+                : '#FFFBEA',
+              borderColor: hasSeason ? seasonConfig.accentColor : '#FFC93C',
+            },
+          ]}
+        >
+          {hasSeason ? (
+            <Text style={{ fontSize: 13 }}>{seasonConfig.emoji}</Text>
+          ) : (
+            <Ionicons name="location" size={16} color={isDark ? '#FFC93C' : '#0F0330'} />
+          )}
         </View>
 
         <View style={styles.locationTextCol}>
-          <Text style={[styles.locationSubtitle, { color: colors.textMuted }]}>ENTREGAR EN</Text>
+          <Text
+            style={[
+              styles.locationSubtitle,
+              { color: hasSeason ? seasonConfig.accentColor : colors.textMuted },
+            ]}
+            numberOfLines={1}
+          >
+            {hasSeason ? `${seasonConfig.shortTag} • ENTREGAR EN` : 'ENTREGAR EN'}
+          </Text>
           <Text numberOfLines={1} style={[styles.locationAddressText, { color: colors.text }]}>
-            {deliveryLocation ? deliveryLocation.address : "Selecciona tu dirección"}
+            {deliveryLocation ? deliveryLocation.address : "Selecciona tu dirección en Ciudad Ojeda"}
           </Text>
         </View>
 

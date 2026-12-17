@@ -22,6 +22,8 @@ import { igoApi } from '@/infrastructure/api/igo.api';
 import { getSocket } from '@/infrastructure/services/socket.service';
 import SoundService from '@/infrastructure/services/sound.service';
 import { useNotificationAlertStore } from '@/presentation/store/useNotificationAlertStore';
+import { useThemeStore, SEASONAL_THEME_LIST, SeasonalThemeId } from '@/presentation/store/useThemeStore';
+import { CIUDAD_OJEDA_COORDS } from '@/infrastructure/actions/location/location';
 import { AdminBannersSection } from './AdminBannersSection';
 
 const { width } = Dimensions.get('window');
@@ -128,6 +130,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     NIGHT_SHIFT_START: '22:00',
     NIGHT_SHIFT_END: '06:00',
     NIGHT_SHIFT_SURCHARGE: '1.5',
+    MAX_MOTO_TAXI_KM: '10',
+    IGO_WHATSAPP_PHONE: '584127687819',
+    SEASONAL_THEME: 'NONE',
+    SEASONAL_THEME_TEXT: '',
   });
   const [savingSettings, setSavingSettings] = useState<boolean>(false);
 
@@ -311,22 +317,52 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
     try {
       setSavingBiz(true);
-      await AdminService.createBusiness({
+
+      // Resolver categoryId UUID válido (o crear la categoría si aún no existe en BD)
+      let resolvedCategoryId = '';
+      try {
+        const catRes = await igoApi.get('/categories');
+        const catList = Array.isArray(catRes.data) ? catRes.data : [];
+        const wanted = (newBizCategory || 'Restaurantes').toLowerCase().trim();
+        const match =
+          catList.find((c: any) => String(c?.name || '').toLowerCase().includes(wanted)) ||
+          catList.find((c: any) => String(c?.name || '').toLowerCase().includes('restaurante')) ||
+          catList[0];
+
+        if (match?.id) {
+          resolvedCategoryId = match.id;
+        } else {
+          const createdCat = await igoApi.post('/categories', {
+            name: newBizCategory || 'Restaurantes',
+          });
+          resolvedCategoryId = createdCat.data?.id || '';
+        }
+      } catch {
+        // ignore category fetch error
+      }
+
+      const payload: Record<string, any> = {
         name: newBizName.trim(),
-        address: newBizAddress.trim() || 'Valera, Trujillo',
-        category: newBizCategory,
-        phoneNumber: newBizPhone.trim(),
         commissionPercentage: parseFloat(newBizCommission) || 10,
-        ownerId: user?.id,
-      });
+        latitude: CIUDAD_OJEDA_COORDS.latitude,
+        longitude: CIUDAD_OJEDA_COORDS.longitude,
+        isOpen: true,
+        isActive: true,
+      };
+      if (resolvedCategoryId) payload.categoryId = resolvedCategoryId;
+      if (newBizPhone.trim()) payload.paymentPhone = newBizPhone.trim();
+      if (user?.id) payload.ownerId = user.id;
+
+      await AdminService.createBusiness(payload);
       setShowCreateBizModal(false);
       setNewBizName('');
       setNewBizAddress('');
       setNewBizPhone('');
-      Alert.alert('¡Comercio Creado!', 'El comercio ha sido registrado con éxito.');
+      Alert.alert('¡Comercio Creado!', 'El comercio ha sido registrado con éxito en Ciudad Ojeda.');
       loadDashboardData(true);
     } catch (err: any) {
-      Alert.alert('Error al crear comercio', err?.response?.data?.message || err.message);
+      const msg = err?.response?.data?.message;
+      Alert.alert('Error al crear comercio', Array.isArray(msg) ? msg.join(', ') : msg || err.message);
     } finally {
       setSavingBiz(false);
     }
@@ -512,7 +548,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     try {
       setSavingSettings(true);
       await AdminService.updateBulkSettings(settings);
-      Alert.alert('✅ Ajustes Guardados', 'Todos los parámetros globales del sistema fueron actualizados con éxito.');
+      await useThemeStore
+        .getState()
+        .setSeasonalTheme(
+          (settings.SEASONAL_THEME || 'NONE') as SeasonalThemeId,
+          settings.SEASONAL_THEME_TEXT || ''
+        );
+      Alert.alert(
+        '✅ Ajustes Guardados',
+        'Todos los parámetros globales y la temática de temporada fueron actualizados con éxito.'
+      );
     } catch (err: any) {
       Alert.alert('Error', err?.response?.data?.message || 'No se pudieron guardar los ajustes');
     } finally {
@@ -1259,7 +1304,74 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <Text style={styles.sectionHeaderTitle}>Ajustes y Parámetros Globales</Text>
 
               <View style={styles.settingsForm}>
-                <Text style={styles.inputGroupTitle}>Tarifas y Comisiones</Text>
+                <Text style={styles.inputGroupTitle}>🎉 Temática por Temporada (App Clientes)</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                  {SEASONAL_THEME_LIST.map((themeOpt) => {
+                    const isSelected = (settings.SEASONAL_THEME || 'NONE') === themeOpt.id;
+                    return (
+                      <TouchableOpacity
+                        key={themeOpt.id}
+                        style={{
+                          paddingHorizontal: 12,
+                          paddingVertical: 8,
+                          borderRadius: 12,
+                          borderWidth: 1.5,
+                          borderColor: isSelected ? '#FFC93C' : '#334155',
+                          backgroundColor: isSelected ? '#FFC93C' : '#1E293B',
+                        }}
+                        onPress={() =>
+                          setSettings({ ...settings, SEASONAL_THEME: themeOpt.id })
+                        }
+                      >
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: '800',
+                            color: isSelected ? '#0F0330' : '#E2E8F0',
+                          }}
+                        >
+                          {themeOpt.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <View style={styles.inputBox}>
+                  <Text style={styles.inputLabel}>Mensaje Personalizado de Temporada (Opcional)</Text>
+                  <TextInput
+                    style={styles.formInput}
+                    placeholder="Ej: ¡Felices fiestas en Ciudad Ojeda! Pide tus favoritos hoy"
+                    placeholderTextColor="#64748B"
+                    value={settings.SEASONAL_THEME_TEXT || ''}
+                    onChangeText={(v) => setSettings({ ...settings, SEASONAL_THEME_TEXT: v })}
+                  />
+                </View>
+
+                <Text style={[styles.inputGroupTitle, { marginTop: 14 }]}>🏍️ Restricción Moto Taxi y WhatsApp</Text>
+                <View style={styles.inputBox}>
+                  <Text style={styles.inputLabel}>Kilómetros Máximos Moto Taxi en App (km)</Text>
+                  <TextInput
+                    style={styles.formInput}
+                    keyboardType="numeric"
+                    value={settings.MAX_MOTO_TAXI_KM || '10'}
+                    onChangeText={(v) => setSettings({ ...settings, MAX_MOTO_TAXI_KM: v })}
+                  />
+                </View>
+
+                <View style={styles.inputBox}>
+                  <Text style={styles.inputLabel}>WhatsApp Oficial IGO (+10 km y Soporte)</Text>
+                  <TextInput
+                    style={styles.formInput}
+                    keyboardType="phone-pad"
+                    placeholder="584127687819"
+                    placeholderTextColor="#64748B"
+                    value={settings.IGO_WHATSAPP_PHONE || '584127687819'}
+                    onChangeText={(v) => setSettings({ ...settings, IGO_WHATSAPP_PHONE: v })}
+                  />
+                </View>
+
+                <Text style={[styles.inputGroupTitle, { marginTop: 14 }]}>Tarifas y Comisiones</Text>
 
                 <View style={styles.inputBox}>
                   <Text style={styles.inputLabel}>Tasa Oficial BCV (Bs/$)</Text>

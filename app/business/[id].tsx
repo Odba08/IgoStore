@@ -26,6 +26,11 @@ import {
   formatDistance,
   estimateDeliveryTime,
 } from '@/presentation/utils/distanceCalculator';
+import {
+  isBusinessOpenNow,
+  getBusinessScheduleLabel,
+  getBusinessStatusText,
+} from '@/presentation/utils/businessSchedule';
 
 export default function BusinessDetailScreen() {
   const { id } = useLocalSearchParams();
@@ -103,11 +108,9 @@ export default function BusinessDetailScreen() {
     return { uri: `${API_URL}/api/files/product/${image.url}` };
   };
 
-  const isStoreOpen = business?.isOpen === true;
-  const scheduleLabel =
-    business?.openTime && business?.closeTime
-      ? `${business.openTime} - ${business.closeTime}`
-      : '08:00 AM - 10:00 PM';
+  const isStoreOpen = isBusinessOpenNow(business);
+  const scheduleLabel = getBusinessScheduleLabel(business);
+  const statusBannerText = getBusinessStatusText(business);
 
   // --- MEMORIZAMOS EL HEADER ---
   const headerComponent = useMemo(() => {
@@ -189,7 +192,7 @@ export default function BusinessDetailScreen() {
             >
               {isStoreOpen
                 ? `Abierto ahora • Horario: ${scheduleLabel}`
-                : `Tienda Cerrada • Horario de atención: ${scheduleLabel}`}
+                : statusBannerText}
             </Text>
           </View>
         </View>
@@ -320,6 +323,11 @@ export default function BusinessDetailScreen() {
         ListHeaderComponent={headerComponent || undefined}
         renderItem={({ item }) => {
           const prodImage = getProductImage(item.images?.[0]);
+          const hasCustomOptions =
+            Array.isArray(item.options) &&
+            item.options.some(
+              (group: any) => Array.isArray(group?.choices) && group.choices.length > 0
+            );
 
           return (
             <TouchableOpacity
@@ -337,19 +345,53 @@ export default function BusinessDetailScreen() {
                   {item.description || 'Sin descripción disponible.'}
                 </Text>
 
-                {item.isPromo ? (
-                  <View>
-                    <Text style={styles.oldPrice}>${item.price}</Text>
-                    <Text style={styles.productPrice}>${item.discountPrice}</Text>
-                  </View>
-                ) : (
-                  <Text style={styles.productPrice}>${item.price}</Text>
-                )}
+                <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  {item.isPromo ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+                      <Text style={styles.oldPrice}>${item.price}</Text>
+                      <Text style={styles.productPrice}>${item.discountPrice}</Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.productPrice}>${item.price}</Text>
+                  )}
+
+                  {hasCustomOptions && (
+                    <View
+                      style={{
+                        backgroundColor: isDark ? '#2D1854' : '#F3E8FF',
+                        paddingHorizontal: 7,
+                        paddingVertical: 2,
+                        borderRadius: 8,
+                        borderWidth: 1,
+                        borderColor: isDark ? '#6D28D9' : '#D8B4FE',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 10,
+                          fontWeight: '800',
+                          color: isDark ? '#E9D5FF' : '#6D28D9',
+                        }}
+                      >
+                        Elegir opciones
+                      </Text>
+                    </View>
+                  )}
+                </View>
               </View>
 
               <TouchableOpacity
-                style={[styles.addButton, !isStoreOpen && { backgroundColor: '#CBD5E1' }]}
+                style={[
+                  styles.addButton,
+                  !isStoreOpen && !hasCustomOptions && { backgroundColor: '#CBD5E1' },
+                ]}
                 onPress={() => {
+                  // Si el producto tiene opciones / sabores / contenido (ej. empanadas), abrir siempre el detalle primero
+                  if (hasCustomOptions) {
+                    handlePress(item.id);
+                    return;
+                  }
+
                   if (!isStoreOpen) {
                     Alert.alert(
                       'Tienda Cerrada 🔒',
@@ -378,6 +420,7 @@ export default function BusinessDetailScreen() {
 
                   addItem({
                     id: item.id,
+                    productId: item.id,
                     title: item.title,
                     price: finalPrice,
                     image: imageUri,

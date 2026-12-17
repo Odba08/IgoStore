@@ -76,6 +76,12 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
   const [productStock, setProductStock] = useState('10');
   const [productDescription, setProductDescription] = useState('');
   const [productImageUri, setProductImageUri] = useState<string | null>(null);
+  const [productHasCustomOptions, setProductHasCustomOptions] = useState(false);
+  const [customGroupTitle, setCustomGroupTitle] = useState('Elige el sabor / contenido');
+  const [customGroupRequired, setCustomGroupRequired] = useState(true);
+  const [customGroupMaxAllowed, setCustomGroupMaxAllowed] = useState('1');
+  const [customChoicesText, setCustomChoicesText] = useState('');
+  const [preservedExtraGroups, setPreservedExtraGroups] = useState<any[]>([]);
   const [savingProduct, setSavingProduct] = useState(false);
   const isSavingProductRef = useRef(false);
 
@@ -625,6 +631,12 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
     setProductStock('10');
     setProductDescription('');
     setProductImageUri(null);
+    setProductHasCustomOptions(false);
+    setCustomGroupTitle('Elige el sabor / contenido');
+    setCustomGroupRequired(true);
+    setCustomGroupMaxAllowed('1');
+    setCustomChoicesText('');
+    setPreservedExtraGroups([]);
     setShowProductModal(true);
   };
 
@@ -638,6 +650,31 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
       ? (typeof prod.images[0] === 'string' ? prod.images[0] : prod.images[0].url)
       : null;
     setProductImageUri(currentImg);
+
+    if (Array.isArray(prod.options) && prod.options.length > 0) {
+      const firstGroup = prod.options[0];
+      setProductHasCustomOptions(true);
+      setCustomGroupTitle(firstGroup.title || 'Elige el sabor / contenido');
+      setCustomGroupRequired(firstGroup.isRequired !== false);
+      setCustomGroupMaxAllowed(String(firstGroup.maxAllowed || 1));
+      setCustomChoicesText(
+        Array.isArray(firstGroup.choices)
+          ? firstGroup.choices
+              .map((c: any) =>
+                Number(c.additionalPrice) > 0 ? `${c.name} (+${c.additionalPrice})` : c.name
+              )
+              .join(', ')
+          : ''
+      );
+      setPreservedExtraGroups(prod.options.slice(1));
+    } else {
+      setProductHasCustomOptions(false);
+      setCustomGroupTitle('Elige el sabor / contenido');
+      setCustomGroupRequired(true);
+      setCustomGroupMaxAllowed('1');
+      setCustomChoicesText('');
+      setPreservedExtraGroups([]);
+    }
     setShowProductModal(true);
   };
 
@@ -708,6 +745,46 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
         images: finalImgUrl ? [finalImgUrl] : [],
         isApproved: true,
       };
+
+      if (productHasCustomOptions) {
+        const parsedChoices = customChoicesText
+          .split(',')
+          .map((raw) => raw.trim())
+          .filter(Boolean)
+          .map((token) => {
+            const priceMatch = token.match(/^(.*?)\(\+?\s*\$?([0-9]+(?:\.[0-9]+)?)\s*\)$/);
+            if (priceMatch) {
+              return {
+                name: priceMatch[1].trim(),
+                additionalPrice: parseFloat(priceMatch[2]) || 0,
+              };
+            }
+            return { name: token, additionalPrice: 0 };
+          })
+          .filter((c) => c.name.length > 0);
+
+        if (parsedChoices.length === 0) {
+          Alert.alert(
+            'Faltan sabores u opciones',
+            'Escribe los sabores o variantes separados por coma (ej: Carne mechada, Pollo, Queso).'
+          );
+          isSavingProductRef.current = false;
+          setSavingProduct(false);
+          return;
+        }
+
+        payload.options = [
+          {
+            title: customGroupTitle.trim() || 'Elige el sabor / contenido',
+            isRequired: customGroupRequired,
+            maxAllowed: Math.max(1, parseInt(customGroupMaxAllowed, 10) || 1),
+            choices: parsedChoices,
+          },
+          ...preservedExtraGroups,
+        ];
+      } else if (editingProduct) {
+        payload.options = [];
+      }
 
       if (editingProduct) {
         // Actualizar producto existente
@@ -2383,6 +2460,97 @@ export const BusinessDashboard: React.FC<BusinessDashboardProps> = ({
                 onChangeText={setProductDescription}
                 editable={!savingProduct}
               />
+
+              {/* OPCIONES PERSONALIZADAS (SABORES / CONTENIDO, EJ: EMPANADAS) */}
+              <TouchableOpacity
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  backgroundColor: productHasCustomOptions ? '#F3E8FF' : '#F8FAFC',
+                  borderWidth: 1,
+                  borderColor: productHasCustomOptions ? '#7C3AED' : '#E2E8F0',
+                  borderRadius: 12,
+                  padding: 12,
+                  marginTop: 12,
+                }}
+                onPress={() => setProductHasCustomOptions(!productHasCustomOptions)}
+                disabled={savingProduct}
+              >
+                <View style={{ flex: 1, paddingRight: 10 }}>
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: '#1E293B' }}>
+                    ✨ Producto con Sabores / Opciones
+                  </Text>
+                  <Text style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
+                    Ej: Empanadas (Carne, Pollo, Queso), tamaños o extras
+                  </Text>
+                </View>
+                <Ionicons
+                  name={productHasCustomOptions ? 'checkbox' : 'square-outline'}
+                  size={22}
+                  color={productHasCustomOptions ? '#7C3AED' : '#94A3B8'}
+                />
+              </TouchableOpacity>
+
+              {productHasCustomOptions && (
+                <View
+                  style={{
+                    backgroundColor: '#FAF5FF',
+                    borderWidth: 1,
+                    borderColor: '#DDD6FE',
+                    borderRadius: 12,
+                    padding: 12,
+                    marginTop: 8,
+                  }}
+                >
+                  <Text style={styles.inputLabel}>Título de la selección</Text>
+                  <TextInput
+                    style={styles.textInput}
+                    placeholder="Ej. Elige el sabor de tu empanada"
+                    value={customGroupTitle}
+                    onChangeText={setCustomGroupTitle}
+                    editable={!savingProduct}
+                  />
+
+                  <Text style={styles.inputLabel}>
+                    Sabores / Opciones (separados por coma) *
+                  </Text>
+                  <TextInput
+                    style={[styles.textInput, { height: 68, textAlignVertical: 'top' }]}
+                    placeholder="Ej: Carne mechada, Pollo, Queso, Pabellón (+0.5)"
+                    multiline
+                    value={customChoicesText}
+                    onChangeText={setCustomChoicesText}
+                    editable={!savingProduct}
+                  />
+
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                    <TouchableOpacity
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+                      onPress={() => setCustomGroupRequired(!customGroupRequired)}
+                    >
+                      <Ionicons
+                        name={customGroupRequired ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={18}
+                        color={customGroupRequired ? '#7C3AED' : '#64748B'}
+                      />
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#334155' }}>
+                        Selección obligatoria
+                      </Text>
+                    </TouchableOpacity>
+
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={{ fontSize: 12, color: '#475569', fontWeight: '600' }}>Máx:</Text>
+                      <TextInput
+                        style={[styles.textInput, { width: 48, marginBottom: 0, textAlign: 'center', paddingVertical: 6 }]}
+                        keyboardType="number-pad"
+                        value={customGroupMaxAllowed}
+                        onChangeText={setCustomGroupMaxAllowed}
+                      />
+                    </View>
+                  </View>
+                </View>
+              )}
 
               <TouchableOpacity
                 style={[styles.saveBtn, savingProduct && { opacity: 0.6 }]}

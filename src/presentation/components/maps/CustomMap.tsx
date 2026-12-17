@@ -133,9 +133,14 @@ const CustomMap = ({ initialLocation }: Props) => {
     if (text.trim().length < 3) return setNetworkResults([]);
     setIsSearchingNetwork(true);
     try {
-      const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(text + ', Maracaibo')}&viewbox=-71.80,10.45,-71.50,10.80&bounded=1&addressdetails=1&limit=5`;
-      const response = await fetch(url, { headers: { 'User-Agent': 'IgoStoreApp/1.4' } });
-      const data = await response.json();
+      const primaryUrl = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(text + ', Ciudad Ojeda, Zulia, Venezuela')}&countrycodes=ve&addressdetails=1&limit=5`;
+      const response = await fetch(primaryUrl, { headers: { 'User-Agent': 'IgoStoreApp/1.5' } });
+      let data = await response.json();
+      if (!Array.isArray(data) || data.length === 0) {
+        const fallbackUrl = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(text + ', Zulia, Venezuela')}&countrycodes=ve&addressdetails=1&limit=5`;
+        const fallbackRes = await fetch(fallbackUrl, { headers: { 'User-Agent': 'IgoStoreApp/1.5' } });
+        data = await fallbackRes.json();
+      }
       setNetworkResults(Array.isArray(data) ? data : []);
     } catch (error) { setNetworkResults([]); } finally { setIsSearchingNetwork(false); }
   };
@@ -203,7 +208,7 @@ const CustomMap = ({ initialLocation }: Props) => {
     message += `💰 *SUBTOTAL:* $${subtotal.toFixed(2)}\n🛵 *DELIVERY (${deliveryInfo.distance}km):* $${deliveryInfo.price}\n`;
     message += `⭐️ *TOTAL NETO A PAGAR:* $${(subtotal + parseFloat(deliveryInfo.price)).toFixed(2)}\n\n`;
 
-    Linking.openURL(`https://wa.me/573014215155?text=${encodeURIComponent(message.trim())}`);
+    Linking.openURL(`https://wa.me/584127687819?text=${encodeURIComponent(message.trim())}`);
     clearCart();
     router.replace('/');
   };
